@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Flappy Bird - oddiy</title>
+  <style>
+    :root{
+      --bg:#70c5ce;
+      --ground:#ded895;
+      --bird:#ffdd57;
+      --pipe:#2f9e44;
+      --text:#102a43;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter, system-ui, Arial;background:var(--bg);color:var(--text)}
+    .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+    .game-area{width:360px;max-width:96vw;background:linear-gradient(#70c5ce,#64b6c0);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,0.18);overflow:hidden;position:relative}
+    canvas{display:block;width:100%;height:auto;background:transparent;display:block}
+    .hud{position:absolute;left:12px;top:12px;background:rgba(255,255,255,0.12);backdrop-filter: blur(4px);padding:6px 10px;border-radius:8px;font-weight:700}
+    .center-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+    .panel{pointer-events:auto;background:rgba(255,255,255,0.95);padding:14px;border-radius:10px;text-align:center;min-width:240px}
+    .panel h2{margin:0 0 8px 0}
+    .btn{display:inline-block;margin-top:8px;padding:8px 12px;border-radius:8px;border:0;background:#2563eb;color:white;cursor:pointer;font-weight:700}
+    .small{font-size:13px;color:#334155;margin-top:6px}
+    footer{margin-top:12px;text-align:center;color:rgba(17,24,39,0.6);font-size:13px}
+    /* responsive */
+    @media (max-width:420px){ .game-area{ width:92vw } .hud{left:8px;top:8px} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="game-area" id="gameArea" aria-label="Flappy bird o'yin">
+      <canvas id="canvas" width="360" height="600"></canvas>
+      <div class="hud" id="scoreHud">Score: 0</div>
+
+      <!-- boshlash/oyin tugagandagi panel -->
+      <div class="center-overlay" id="overlay" style="display:flex">
+        <div class="panel" id="panel">
+          <h2 id="panelTitle">Flappy Bird (sodda)</h2>
+          <div id="panelText">Boshlash uchun ekranga bosing yoki SPACE tugmasini bosing.</div>
+          <button class="btn" id="startBtn">Boshlash</button>
+          <div class="small">Bosish/Bo'sh joy/Up tugmasi — qanot uradi (flap). Mobilda teging.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* --- O'yin sozlamalari --- */
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const scoreHud = document.getElementById('scoreHud');
+    const overlay = document.getElementById('overlay');
+    const panelTitle = document.getElementById('panelTitle');
+    const panelText = document.getElementById('panelText');
+    const startBtn = document.getElementById('startBtn');
+    const W = canvas.width;
+    const H = canvas.height;
+
+    // fizik parametrlar
+    const gravity = 0.5;        // tortish kuchi
+    const flapPower = -8.5;     // qanot urishi (tezlik)
+    let speed = 2.2;            // ob'ektlar chapga harakat tezligi
+    const pipeGap = 140;        // trubalar orasidagi teshik balandligi
+    const pipeWidth = 60;       // truba eni
+    const pipeSpacing = 190;    // trubalar orasidagi masofa (x koordinata)
+
+    /* --- O'yin holati --- */
+    let bird = null;
+    let pipes = [];
+    let frame = 0;
+    let score = 0;
+    let best = 0;
+    let running = false;
+    let gameOver = false;
+
+    // boshlang'ich bird ob'ekti
+    function createBird(){
+      return {
+        x: 100,
+        y: Math.floor(H/2),
+        w: 34,
+        h: 24,
+        vel: 0,
+        rot: 0,
+      };
+    }
+
+    // yangi pipe juftligi yaratish (upper va lower)
+    function spawnPipe(x){
+      const minHeight = 40;
+      const maxTop = H - pipeGap - minHeight - 80; // pastki yerni hisobga olish
+      const topHeight = Math.floor(Math.random() * (maxTop - minHeight + 1)) + minHeight;
+      return {
+        x: x,
+        top: topHeight,
+        bottom: topHeight + pipeGap,
+        passed: false
+      };
+    }
+
+    function resetGame(){
+      bird = createBird();
+      pipes = [];
+      // bir nechta truba oldindan joylash
+      for (let i = 0; i < 3; i++){
+        pipes.push(spawnPipe(W + i * pipeSpacing));
+      }
+      frame = 0;
+      score = 0;
+      running = false;
+      gameOver = false;
+      updateHud();
+      showPanel(true, 'Boshlash uchun ekranga bosing yoki SPACE tugmasini bosing.', 'Boshlash');
+    }
+
+    function updateHud(){
+      scoreHud.textContent = 'Score: ' + score;
+    }
+
+    function showPanel(show, text = '', btnText = 'Boshlash'){
+      overlay.style.display = show ? 'flex' : 'none';
+      panelText.textContent = text;
+      startBtn.textContent = btnText;
+    }
+
+    /* --- Fizika va o'yin loop --- */
+    function flap(){
+      // agar o'yin tugagan bo'lsa, qayta boshlashga o'tish
+      if (gameOver){
+        resetGame();
+        startGame();
+        return;
+      }
+      bird.vel = flapPower;
+    }
+
+    function startGame(){
+      if (running) return;
+      running = true;
+      showPanel(false);
+      // requestAnimationFrame loopni ishga tushur
+      requestAnimationFrame(loop);
+    }
+
+    function endGame(){
+      running = false;
+      gameOver = true;
+      if (score > best) best = score;
+      updateHud();
+      showPanel(true, `O'yin tugadi. Score: ${score} — Best: ${best}`, 'Yana o\'ynash');
+    }
+
+    function loop(){
+      if (!running) return;
+      update();
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    function update(){
+      frame++;
+
+      // bird fizikasi
+      bird.vel += gravity;
+      bird.y += bird.vel;
+      bird.rot = Math.max(Math.min(bird.vel * 4, 45), -25);
+
+      // yer bilan urilish tekshiruvi
+      const groundY = H - 80; // biz pastki yer chizamiz (ground height 80)
+      if (bird.y + bird.h/2 >= groundY){
+        bird.y = groundY - bird.h/2;
+        endGame();
+        return;
+      }
+      if (bird.y - bird.h/2 <= 0){
+        bird.y = bird.h/2; // yuqori chegarani cheklash
+        bird.vel = 0;
+      }
+
+      // pipelarni harakatlantirish
+      for (let i = 0; i < pipes.length; i++){
+        const p = pipes[i];
+        p.x -= speed;
+
+        // bird va pipe urilishi (AABB)
+        // upper pipe: from y=0 to p.top
+        if (bird.x + bird.w/2 > p.x && bird.x - bird.w/2 < p.x + pipeWidth){
+          // yuqori truba bilan urish
+          if (bird.y - bird.h/2 < p.top){
+            endGame(); return;
+          }
+          // pastki truba bilan urish
+          if (bird.y + bird.h/2 > p.bottom){
+            endGame(); return;
+          }
+        }
+
+        // skor qo'shish: bird pipe o'rtasidan o'tganda
+        if (!p.passed && p.x + pipeWidth < bird.x - bird.w/2){
+          p.passed = true;
+          score++;
+          updateHud();
+        }
+      }
+
+      // birinchi truba ekran tashqarisiga chiqsa olib tashlab yangisini qo'y
+      if (pipes.length && pipes[0].x + pipeWidth < -20){
+        pipes.shift();
+        const lastX = pipes.length ? pipes[pipes.length-1].x : W;
+        pipes.push(spawnPipe(lastX + pipeSpacing));
+      }
+    }
+
+    /* --- Chizish (render) --- */
+    function render(){
+      // tozalash
+      ctx.clearRect(0,0,W,H);
+
+      // sky (fon grad)
+      const grd = ctx.createLinearGradient(0,0,0,H);
+      grd.addColorStop(0,'#70c5ce');
+      grd.addColorStop(1,'#64b6c0');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0,0,W,H);
+
+      // sun (oddiy) — optional
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(255,255,200,0.8)';
+      ctx.arc(50,70,28,0,Math.PI*2);
+      ctx.fill();
+
+      // pipelarni chizish (yuqori va pastki)
+      ctx.fillStyle = '#2f9e44'; // pipe color
+      for (const p of pipes){
+        // upper
+        ctx.fillRect(p.x, 0, pipeWidth, p.top);
+        // lower
+        ctx.fillRect(p.x, p.bottom, pipeWidth, H - p.bottom - 80); // 80 yer balandligi joy
+        // pipe qirralarini biroz yumaloqlik — chiziq
+        ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(p.x, 0, pipeWidth, p.top);
+        ctx.strokeRect(p.x, p.bottom, pipeWidth, H - p.bottom - 80);
+      }
+
+      // ground (pastki maydon)
+      ctx.fillStyle = '#ded895';
+      ctx.fillRect(0, H - 80, W, 80);
+      // ground chiziqlari
+      ctx.fillStyle = 'rgba(0,0,0,0.05)';
+      for (let i=0;i<20;i++){
+        ctx.fillRect(i*36, H-20, 18, 8);
+      }
+
+      // bird (oval)
+      ctx.save();
+      ctx.translate(bird.x, bird.y);
+      ctx.rotate(bird.rot * Math.PI / 180);
+      // tana
+      ctx.fillStyle = '#ffdd57';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, bird.w/2, bird.h/2, 0, 0, Math.PI*2);
+      ctx.fill();
+      // ko'z
+      ctx.fillStyle = '#112';
+      ctx.beginPath();
+      ctx.arc(6, -4, 3, 0, Math.PI*2);
+      ctx.fill();
+      // qanot (oddiy)
+      ctx.fillStyle = '#f5c84a';
+      ctx.beginPath();
+      ctx.ellipse(-4, 4, 12, 6, -0.5, 0, Math.PI*2);
+      ctx.fill();
+      ctx.restore();
+
+      // agar o'yin tugagan bo'lsa, katta yozuv ko'rsatish
+      if (gameOver){
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.fillRect(0, H/2 - 50, W, 100);
+        ctx.fillStyle = '#fff';
+        ctx.font = '28px system-ui, Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('Game Over', W/2, H/2 - 6);
+        ctx.font = '18px system-ui, Arial';
+        ctx.fillText(`Score: ${score} — Best: ${best}`, W/2, H/2 + 22);
+      }
+    }
+
+    /* --- Input va boshqaruv --- */
+    // tugma, space yoki sichqon/chertish uchun
+    function onUserAction(){
+      if (!running) startGame();
+      flap();
+    }
+
+    document.addEventListener('keydown', (e)=>{
+      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW'){
+        e.preventDefault();
+        onUserAction();
+      }
+    });
+
+    // sichqon va touch
+    canvas.addEventListener('mousedown', (e)=> { onUserAction(); });
+    canvas.addEventListener('touchstart', (e)=> { e.preventDefault(); onUserAction(); }, {passive:false});
+    startBtn.addEventListener('click', ()=> { startGame(); });
+
+    /* --- Dastlabki ishga tushirish --- */
+    resetGame();
+    render();
+
+    // avtomatik adaptiv tezlik: o'yin davomida asta-sekin qiyinlashishi uchun
+    setInterval(()=>{
+      if (running && !gameOver){
+        // 2000 frame ga bir marta (taxminan) tezlikni oshirish (o'yna uzoq davom etsa qiyinlashadi)
+        if (frame % 2000 === 0){
+          speed += 0.2;
+        }
+      }
+    }, 500);
+
+    // oyna resize bo'lsa canvas o'lchami CSSga mos, lekin internal pixels = W,H (biz oddiy qilib qoldirdik)
+    // Agar xohlasangiz yuqori DPI qo'llab-quvvatlashini qo'shishim mumkin.
+  </script>
+</body>
+</html>
